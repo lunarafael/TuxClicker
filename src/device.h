@@ -25,6 +25,10 @@ struct Result {
     int profileSlot = -1;
     QStringList profileNames{};
     QString connection{};
+    QString model{};
+    QList<int> rates{};
+    bool onboardStages = false;
+    bool readOnlyDpi = false;
 };
 
 enum class ChoiceKind { General, Keyboard, Action, Device };
@@ -63,7 +67,6 @@ class Backend {
 public:
     virtual ~Backend() = default;
     virtual QString id() const = 0;
-    virtual QList<Device> discover() const = 0;
     virtual Result read(const Device &device) const = 0;
     virtual Result apply(const Device &device, const QVariantMap &patch, int expectedSlot = -1) const = 0;
     virtual Result switchProfile(const Device &, int) const { return {{}, "Onboard profiles are unavailable."}; }

@@ -46,7 +46,7 @@ Recommends: ca-certificates, qt6-image-formats-plugins
 Homepage: https://github.com/lunarafael/TuxClicker
 Description: Native mouse configuration manager
  Configure DPI, polling rate, button assignments and profiles on supported
- Rapoo mice using a lightweight Qt desktop application.
+ USB mice using a lightweight Qt desktop application.
 CONTROL
 
 # Reload the installed, narrowly scoped access rule. Reconnecting the device

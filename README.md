@@ -25,6 +25,39 @@ and HIDAPI.
 
 ## Compatibility
 
+Only the Rapoo VT7 MAX has been checked against physical hardware here. The
+other adapters are **experimental** and tested with simulated reports.
+Available controls depend on the USB interface and firmware. Local profiles
+work across adapters. Button remapping and onboard profile management are
+currently specific to Rapoo.
+
+| Mouse or family | Available controls |
+| --- | --- |
+| Rapoo VT7 MAX, VT3, VT3 MAX and matching 54L15/3950 interfaces | DPI, polling, button binding, sensor settings, onboard profiles |
+| Razer Naga X (`1532:0096`) | Up to five stages, 100–18,000 DPI, 125/500/1000 Hz and separate wheel and thumb grid brightness |
+| Razer Viper V3 Pro, Viper V4 Pro, DeathAdder V3 Pro and V3 HyperSpeed | DPI stages, polling and battery when reported |
+| ATK 54L15/3950 and compatible Compx devices | Up to six DPI stages and polling |
+| Ninjutso Sora V3 | Up to four DPI stages, polling and battery when reported |
+| CRDRAKO KO-ONE and KO-ONE 8K | Up to five DPI stages, polling and battery when reported |
+| Logitech PRO X SUPERLIGHT 2, 2 DEX, 2C, PRO 2 LIGHTSPEED and PRO X2 SUPERSTRIKE | HID++ mode-dependent settings and battery when reported |
+
+The Naga X uses the wired configuration interface. Its 12 side buttons retain
+their existing mappings. TuxClicker communicates directly over HID and needs
+no additional daemon. Close other mouse configuration utilities before use.
+The HyperPolling receiver is recognized separately. The connected mouse and
+firmware determine whether it answers the supported commands.
+
+Logitech support checks the device name returned by HID++ before configuration.
+In host mode it uses live DPI and report-rate features when exposed. Changes
+can be temporary. The Superstrike only exposes live DPI for reading because
+[hardware tests](https://github.com/k4z-1337/linux-superstrike/blob/main/REVERSE_ENGINEERING.md)
+found that firmware can ignore live DPI changes and return stale values.
+In onboard mode TuxClicker can select existing DPI stages and display the
+configured report rate for format 6 profiles. It never switches the memory
+mode or rewrites Logitech profile sectors.
+
+### Rapoo details
+
 The first backend implements the Rapoo second-generation 54L15/3950 protocol
 documented by ClickSync. Readback was verified on the connected Rapoo VT7 MAX receiver
 `24AE:1416`. The official driver manifest identifies this model, and the device
@@ -61,11 +94,8 @@ keeps the normal application icon.
 | :---: | :---: | :---: | :---: |
 | <img src="assets/tuxclicker-tray.png" alt="Normal" width="48" /> | <img src="assets/tuxgoodbat.png" alt="Good battery" width="48" /> | <img src="assets/tuxmediumbat.png" alt="Medium battery" width="48" /> | <img src="assets/tuxlowbat.png" alt="Low battery" width="48" /> |
 
-The device backend interface and registry provide an extension point for
-additional brands. Razer, Logitech, ATK and Ninjutso require their own protocol
-adapters. Windows transport and tray support can be developed using Qt/HIDAPI,
-but the current Rapoo transport and permission handling are validated on
-Linux only.
+Device discovery and permission handling target Linux. Windows and other
+brands including SteelSeries and Redragon are outside the current scope.
 
 ## Install
 
@@ -86,7 +116,7 @@ sudo apt install ./tuxclicker_0.1.0_amd64.deb
 ```
 
 Both native packages install the executable, menu entry, icon, and the scoped
-Rapoo USB access rule. Reconnect the mouse or receiver after installation, then
+USB access rules. Reconnect the mouse or receiver after installation, then
 open **TuxClicker** from your application menu. The application runs as your
 normal user. Remove it with `sudo pacman -R tuxclicker` or
 `sudo apt remove tuxclicker`, respectively.
@@ -108,8 +138,8 @@ Debian 12 (glibc 2.36). If dependencies or USB access are missing:
 ```
 
 `--deps` installs dependencies on Arch-based, Debian/Ubuntu-based, and
-Fedora-based distributions. `--udev` installs the matching Rapoo permission
-rule. These options use sudo, while the application itself and the desktop
+Fedora-based distributions. `--udev` installs the included USB permission
+rules. These options use sudo, while the application itself and the desktop
 launcher are installed under your user account. The same installer also works
 from a source checkout, building the executable if needed.
 
@@ -160,7 +190,8 @@ cmake --build build -j
 Preview without hardware:
 
 ```sh
-./build/tuxclicker --demo
+./build/tuxclicker --demo          # Rapoo VT7 MAX
+./build/tuxclicker --demo-naga-x   # Razer Naga X
 ```
 
 Other useful commands:
@@ -172,24 +203,25 @@ Other useful commands:
 ctest --test-dir build --output-on-failure
 ```
 
-`--read-device` performs the Rapoo session handshake and reads settings.
-It does not change configurable values. The protocol test uses emulated
-HID reports and does not access real devices.
+`--read-device` reads the first matched device without changing its settings.
+The protocol tests use emulated HID reports and do not access real devices.
 
 ### Linux HID permissions
 
-TuxClicker runs as the current user. On systems where access to the Rapoo
-configuration interface is already granted, no additional steps are required.
-If opening the device fails, install the included udev rule for the
-`24AE:1416` USB configuration interface and reconnect the mouse or receiver:
+Run TuxClicker as your normal user. If USB access fails, install the rules
+below and reconnect the mouse or receiver. These rules cover known Rapoo,
+Razer and LIGHTSPEED receiver interfaces, including interface 03 on the Naga X.
 
 ```sh
 sudo install -m 644 packaging/70-tuxclicker.rules /etc/udev/rules.d/70-tuxclicker.rules
 sudo udevadm control --reload-rules
 ```
 
-Other Rapoo hardware IDs may require a similarly scoped udev rule for the
-appropriate configuration interface.
+ATK, Ninjutso, CRDRAKO and other USB variants may require a local rule if
+your desktop does not already grant access. Use `--list-devices` to identify
+the matching hidraw node. Inspect its USB product ID and interface number
+with `udevadm info --attribute-walk --name=/dev/hidrawN`. Restrict any extra
+`uaccess` rule to that product and interface, following the packaged examples.
 
 ### Desktop launcher
 
@@ -217,16 +249,32 @@ service.
 
 ## Extending device support
 
-Each brand implements the `Backend` interface in `src/device.h` and registers its
-adapter in `src/device.cpp`. Discovery, allowed options, communication and
-validation belong to the adapter; the interface works with semantic settings.
-DPI limits, stage count and button availability are supplied by each adapter.
+The Rapoo adapter lives in `src/rapoo.cpp`. Additional models use the shared
+HID transport, USB matching, limits and validation in `src/usb_mice.cpp`.
+Their protocol functions operate on semantic settings through `mouse::Transport`.
+Add hardware-independent tests to `tests/usb_protocol.cpp` and only expose
+settings confirmed by the protocol. The UI loads the selected mouse image
+on demand. The nine additional PNGs in `assets/mice/` total about 253 KiB.
 
 ## License and credits
 
-GPL-2.0. The Rapoo protocol implementation is based on
+GPL-2.0. Protocol references include
+[OpenRazer](https://github.com/openrazer/openrazer/tree/d2ef6275b0a4b8accc30df10993dd0c2ed7f26dd/driver),
+[Solaar](https://github.com/pwr-Solaar/Solaar/tree/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver)
+and [libratbag](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.c).
+Device identification and protocol implementations draw on
 [Nuitfanee/ClickSync](https://github.com/Nuitfanee/ClickSync), revision
 `3a945428b25bf6b2db0e8750f819666caff9cda5`, licensed under GPL-2.0.
+
+The resized product images in `assets/mice/` come from
+[ClickSync assets](https://github.com/Nuitfanee/ClickSync/tree/3a945428b25bf6b2db0e8750f819666caff9cda5/assets/images)
+(GPW, GPW DEX, GPW Superstrike, Ninjutso and KO-ONE) and Razer
+([Naga X](https://dl.razerzone.com/src/3993-1-EN-V2.png),
+[Viper V3 Pro](https://dl.razerzone.com/src2/14044/14044-1-en-v1.png),
+[Viper V4 Pro](https://dl.razerzone.com/src2/20779/20779-01-en-v1.png)
+and [DeathAdder V3](https://dl.razerzone.com/src/6124/6124-1-en-v2.png)).
+Some variants share a family image. Unidentified models use a generic icon.
+
 The VT7 MAX and VT3 product images are original manufacturer-supplied
 images from the public [Rapoo AHUB](https://hub.rapoo.com/) asset CDN:
 [VT7 MAX](https://hwsoft.rapoo.com/webdriver/AHUB_WEB/dist/manifests/VT7%20MAX/func_Black.png)

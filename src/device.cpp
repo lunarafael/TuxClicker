@@ -1,5 +1,6 @@
 #include "device.h"
 #include "rapoo.h"
+#include "usb_mice.h"
 #include <QCryptographicHash>
 #include <stdexcept>
 
@@ -26,19 +27,17 @@ bool Device::operator==(const Device &other) const {
 
 namespace {
 const RapooBackend rapoo;
-const QList<const Backend *> backends{&rapoo};
 }
 
 const Backend &backendFor(const Device &device) {
-    for (const auto *backend : backends)
-        if (backend->id() == device.backend) return *backend;
+    if (device.backend == rapoo.id()) return rapoo;
+    if (const auto *backend = usbMouseBackend(device)) return *backend;
     throw std::invalid_argument("Unknown device backend");
 }
 
 QList<Device> discoverDevices() {
-    QList<Device> devices;
-    for (const auto *backend : backends)
-        devices.append(backend->discover());
+    auto devices = rapoo.discover();
+    devices.append(discoverUsbMice());
     return devices;
 }
 

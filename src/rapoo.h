@@ -4,7 +4,7 @@
 class RapooBackend final : public Backend {
 public:
     QString id() const override { return "rapoo"; }
-    QList<Device> discover() const override;
+    QList<Device> discover() const;
     Result read(const Device &device) const override;
     Result apply(const Device &device, const QVariantMap &patch, int expectedSlot = -1) const override;
     Result switchProfile(const Device &device, int slot) const override;

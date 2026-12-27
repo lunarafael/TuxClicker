@@ -1,4 +1,16 @@
-# Rapoo 54L15, USB configuration interface (the 24AE:1416 device).
-# uaccess grants the active local session access without running TuxClicker as root.
-ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="0003:24AE:1416.*", ENV{ID_USB_INTERFACE_NUM}=="", IMPORT{builtin}="usb_id"
-ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="0003:24AE:1416.*", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"
+# Only grant access to identified USB interfaces for the active local user.
+ACTION=="remove", GOTO="tuxclicker_end"
+SUBSYSTEM!="hidraw", GOTO="tuxclicker_end"
+KERNELS=="0003:24AE:*|0003:1532:*|0003:046D:*", ENV{ID_USB_INTERFACE_NUM}=="", IMPORT{builtin}="usb_id"
+
+# Rapoo VT3, VT3 MAX and VT7 MAX
+KERNELS=="0003:24AE:141[267].*|0003:24AE:461[267].*", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"
+
+# Razer Naga X and Viper V4 Pro
+KERNELS=="0003:1532:0096.*|0003:1532:00E[56].*", ENV{ID_USB_INTERFACE_NUM}=="03", TAG+="uaccess"
+# DeathAdder V3 Pro / HyperSpeed, Viper V3 Pro and HyperPolling dongle
+KERNELS=="0003:1532:00B[367].*|0003:1532:00C[0-5].*", ENV{ID_USB_INTERFACE_NUM}=="00", TAG+="uaccess"
+
+# Logitech LIGHTSPEED HID++ receiver interface
+KERNELS=="0003:046D:C54[3D].*", ENV{ID_USB_INTERFACE_NUM}=="02", TAG+="uaccess"
+LABEL="tuxclicker_end"

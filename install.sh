@@ -16,7 +16,7 @@ Usage: ./install.sh [--deps] [--udev] [--prefix DIRECTORY] [--uninstall]
 Installs TuxClicker for the current user, including the desktop launcher and icon.
 
   --deps       Install required packages using the distribution's package manager.
-  --udev       Install the Rapoo USB access rule (requires sudo).
+  --udev       Install the USB access rules (requires sudo).
   --prefix     Change the destination prefix (default: ~/.local).
   --uninstall  Remove the executable and desktop integration. Settings are kept.
                Combine with --udev to remove an unchanged rule installed by this script.
@@ -183,7 +183,7 @@ if $install_udev; then
     [[ -r "$rule" ]] || die "The USB access rule is missing."
     sudo install -m 644 -- "$rule" "$installed_rule"
     reload_udev
-    printf 'Reconnect your Rapoo mouse or receiver to apply the new USB permissions.\n'
+    printf 'Reconnect your mouse or receiver to apply the new USB permissions.\n'
 fi
 
 printf '\nTuxClicker installed. Open it from your application menu, or run:\n  %s\n' "$bin_dir/tuxclicker"

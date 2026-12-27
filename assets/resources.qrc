@@ -2,6 +2,15 @@
   <qresource prefix="/">
     <file>vt7-max.png</file>
     <file>vt3.png</file>
+    <file>mice/naga-x.png</file>
+    <file>mice/viper-v3-pro.png</file>
+    <file>mice/viper-v4-pro.png</file>
+    <file>mice/deathadder-v3.png</file>
+    <file>mice/GPW.png</file>
+    <file>mice/GPW_DEX.png</file>
+    <file>mice/GPW_SUPERSTRIKE.png</file>
+    <file>mice/ninjutso.png</file>
+    <file>mice/CRDRAKO_KO_ONE.png</file>
     <file>tuxclicker-tray.png</file>
     <file>tuxgoodbat.png</file>
     <file>tuxmediumbat.png</file>

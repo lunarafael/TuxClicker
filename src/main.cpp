@@ -29,6 +29,7 @@ int main(int argc, char **argv) {
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({"demo", "Preview the UI without accessing hardware."});
+    parser.addOption({"demo-naga-x", "Preview a Razer Naga X without accessing hardware."});
     parser.addOption({"list-devices", "List matched HID configuration interfaces and exit."});
     parser.addOption({"read-device", "Read the first matched device and exit (no setting writes)."});
     parser.addOption({"minimized", "Start in the system tray when available."});
@@ -47,6 +48,7 @@ int main(int argc, char **argv) {
             if (devices.isEmpty()) { std::cerr << "No supported mouse.\n"; hid_exit(); return 1; }
             auto result=backendFor(devices[0]).read(devices[0]);
             QJsonObject output = QJsonObject::fromVariantMap(result.values);
+            if (!result.model.isEmpty()) output["model"] = result.model;
             if (result.battery >= 0) output["battery"] = result.battery;
             if (result.profileSlot >= 0) output["profileSlot"] = result.profileSlot;
             if (!result.profileNames.isEmpty()) output["profileNames"] = QJsonArray::fromStringList(result.profileNames);
@@ -57,12 +59,13 @@ int main(int argc, char **argv) {
         hid_exit();
         return 0;
     }
-    const bool demo=parser.isSet("demo");
+    const bool nagaPreview=parser.isSet("demo-naga-x");
+    const bool demo=parser.isSet("demo") || nagaPreview;
     // A local, user-scoped instance lock avoids competing HID sessions.
     const QString runtime=QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     const QString directory=runtime.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation):runtime;
     QDir().mkpath(directory);
-    const QString socketName=directory+"/tuxclicker"+(demo?"-demo":"");
+    const QString socketName=directory+"/tuxclicker"+(nagaPreview?"-demo-naga":demo?"-demo":"");
     QLockFile lock(socketName+".lock");
     if(!lock.tryLock(0)) {
         if (lock.error() != QLockFile::LockFailedError) {
@@ -86,7 +89,7 @@ int main(int argc, char **argv) {
     }
     int exitCode;
     {
-        Window window(demo);
+        Window window(demo,nagaPreview);
         QObject::connect(&server,&QLocalServer::newConnection,&window,[&]{
             while(auto *socket=server.nextPendingConnection()) {
                 socket->abort(); socket->deleteLater();

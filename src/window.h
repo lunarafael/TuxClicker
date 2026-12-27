@@ -22,7 +22,7 @@ class QSocketNotifier;
 class Window final : public QMainWindow {
     Q_OBJECT
 public:
-    explicit Window(bool demo);
+    explicit Window(bool demo, bool nagaPreview = false);
     ~Window() override;
     void openWindow();
 
@@ -72,6 +72,8 @@ private:
     bool quitting = false;
     int selected = -1, currentPage = 0, battery = -1, profileSlot = -1;
     QStringList profileNames;
+    QList<int> supportedRates;
+    bool onboardStages = false, readOnlyDpi = false;
     QString connection;
     bool animateNext = false;
     int pendingDevice = -1;

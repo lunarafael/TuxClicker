@@ -1,5 +1,6 @@
 #include "window.h"
 #include "rapoo.h"
+#include "usb_mice.h"
 #include "binding_dialog.h"
 
 #include <QtConcurrent/QtConcurrentRun>
@@ -312,7 +313,7 @@ public:
 };
 }
 
-Window::Window(bool demo) : demoMode(demo), settings("TuxClicker", demo ? "Demo" : "TuxClicker") {
+Window::Window(bool demo, bool nagaPreview) : demoMode(demo || nagaPreview), settings("TuxClicker", nagaPreview ? "DemoNaga" : demo ? "Demo" : "TuxClicker") {
     setWindowTitle("TuxClicker");
     setWindowIcon(logoIcon());
     resize(1100, 740);
@@ -424,12 +425,13 @@ Window::Window(bool demo) : demoMode(demo), settings("TuxClicker", demo ? "Demo"
         const auto found = discovery.result();
         if (operation.isRunning()) return;
         if (found == devices) {
-            if (devices.isEmpty()) setStatus("Connect a supported Rapoo 54L15 mouse.");
+            if (devices.isEmpty()) setStatus("Connect a supported mouse or receiver.");
             return;
         }
         const Device previous = selected >= 0 && selected < devices.size() ? devices[selected] : Device{};
         devices = found;
         const int next = devices.indexOf(previous);
+        if(next>=0 && previous.backend=="logitech") devices[next].name=previous.name;
         {
             QSignalBlocker blocker(deviceList);
             deviceList->clear();
@@ -454,7 +456,7 @@ Window::Window(bool demo) : demoMode(demo), settings("TuxClicker", demo ? "Demo"
     });
     theme();
     if (demoMode) {
-        devices = {demoDevice()};
+        devices = {nagaPreview ? Device{"razer","demo","Razer Naga X","demo","Wired",0x1532,0x96} : demoDevice()};
         deviceList->addItem(new QListWidgetItem(icon(Mouse, accent), displayName(devices[0])));
         deviceList->item(0)->setSizeHint(QSize(0,48));
         deviceList->setCurrentRow(0);
@@ -517,6 +519,8 @@ void Window::selectDevice(int index,bool readNow) {
     selected = index;
     stopStatusListener();
     profileSlot=-1; profileNames.clear(); connection.clear();
+    supportedRates.clear();
+    onboardStages=readOnlyDpi=false;
     values.clear();
     battery = -1;
     error.clear();
@@ -524,7 +528,7 @@ void Window::selectDevice(int index,bool readNow) {
     if (selected < 0 || selected >= devices.size()) {
         selected = -1;
         currentPage = Overview;
-        setStatus("Connect a supported Rapoo 54L15 mouse.");
+        setStatus("Connect a supported mouse or receiver.");
         rebuild();
         return;
     }
@@ -543,12 +547,18 @@ void Window::selectDevice(int index,bool readNow) {
         settings.setValue(migrationKey,true);
     }
     if (demoMode) {
-        values = demoValues();
-        battery = 87;
-        profileSlot=0; profileNames={"Default","FPS","","","","","",""};
-        connection="Wireless";
-        demoProfiles.clear();demoProfiles[0]=values;
-        demoProfiles[1]=values;demoProfiles[1]["dpiIndex"]=1;
+        if(device.backend=="razer") {
+            const QVariantList dpi{400,800,1600,3200,6400};
+            values={{"dpiX",dpi},{"dpiY",dpi},{"dpiIndex",2},{"polling",1000},
+                    {"wheelLight",75},{"sideLight",75}};
+        } else {
+            values = demoValues();
+            battery = 87;
+            profileSlot=0; profileNames={"Default","FPS","","","","","",""};
+            connection="Wireless";
+            demoProfiles.clear();demoProfiles[0]=values;
+            demoProfiles[1]=values;demoProfiles[1]["dpiIndex"]=1;
+        }
         setStatus("Demo mode · changes are local to this preview");
         rebuild();
     } else {
@@ -579,7 +589,7 @@ void Window::apply(const QVariantMap &patch, const QString &profile) {
     if (demoMode) {
         const QVariantMap previous=values;
         for (auto it = patch.cbegin(); it != patch.cend(); ++it) values[it.key()] = it.value();
-        demoProfiles[profileSlot]=values;
+        if(profileSlot>=0) demoProfiles[profileSlot]=values;
         activeProfile = profile;
         notifyChanges(previous,profileSlot);
         setStatus("Demo mode · settings updated locally");
@@ -597,6 +607,15 @@ void Window::finishOperation() {
     const int previousSlot=profileSlot;
     const auto result = operation.result();
     values = result.values;
+    supportedRates=result.rates;
+    onboardStages=result.onboardStages;
+    readOnlyDpi=result.readOnlyDpi;
+    if(!result.model.isEmpty() && selected>=0) {
+        devices[selected].name=result.model;
+        refreshDeviceNames();
+    }
+    if(values.isEmpty() && !result.error.isEmpty() && selected>=0 && devices[selected].backend!="rapoo")
+        currentPage=Overview;
     if (result.profileSlot >= 0) profileSlot = result.profileSlot;
     if (!result.profileNames.isEmpty()) profileNames = result.profileNames;
     if(selected>=0 && profileSlot>=0 && !profileNames.isEmpty()) {
@@ -604,7 +623,7 @@ void Window::finishOperation() {
         knownSlots[devices[selected].profileKey()]=profileSlot;
     }
     if (!result.connection.isEmpty()) connection = result.connection;
-    if (result.battery >= 0) battery = result.battery;
+    if (result.battery >= 0 || (selected>=0 && devices[selected].backend!="rapoo")) battery = result.battery;
     error = result.error;
     if (!pendingProfile.isEmpty() && error.isEmpty()) activeProfile = pendingProfile;
     else if (!activeProfile.isEmpty() && selected >= 0) {
@@ -729,7 +748,7 @@ QWidget *Window::overview() {
         auto *title = label("No supported mouse connected", "cardTitle");
         title->setAlignment(Qt::AlignCenter);
         layout->addWidget(title);
-        auto *description = label("Connect your Rapoo 54L15 mouse or receiver.\nDevice settings appear here when the configuration interface is available.", "muted");
+        auto *description = label("Connect a supported USB mouse or receiver.\nDevice settings appear here when the configuration interface is available.", "muted");
         description->setAlignment(Qt::AlignCenter);
         description->setWordWrap(true);
         layout->addWidget(description);
@@ -767,10 +786,16 @@ QWidget *Window::overview() {
     auto *charge = label(battery < 0 ? "—" : QString("%1%").arg(battery), "battery");
     charge->setToolTip(battery < 0 ? "Waiting for an unsolicited battery report. The receiver may only report when mouse state changes." : "Last battery status reported by the device");
     header->addWidget(charge);
+    const auto &device=devices[selected];
+    const auto &adapter=backendFor(device);
+    if(device.backend!="rapoo" && battery<0) {
+        batterySymbol->hide();
+        charge->hide();
+    }
     layout->addLayout(header);
     if (demoMode) layout->addWidget(label("DEMO DEVICE", "section"));
     else if (values.isEmpty()) {
-        auto *message = label(error.isEmpty() ? "Reading the mouse configuration…" : "Configuration unavailable. Check the device permissions and refresh.", "muted");
+        auto *message = label(error.isEmpty() ? "Reading the mouse configuration…" : error, "muted");
         message->setWordWrap(true);
         layout->addWidget(message);
     }
@@ -806,11 +831,18 @@ QWidget *Window::overview() {
     int index = values.value("dpiIndex", -1).toInt();
     QString dpi = index >= 0 && index < x.size() ? QString("%1 DPI").arg(x[index].toInt()) : "DPI stages";
     const QString polling = values.contains("polling") ? QString("%1 Hz").arg(values["polling"].toInt()) : "Report frequency";
-    const QList<QString> descriptions{dpi, "Configure buttons", "Sensor and power settings", polling};
+    const auto advanced=adapter.advanced();
+    const bool lighting=device.backend=="razer";
+    const bool hasAdvanced=std::any_of(advanced.cbegin(),advanced.cend(),[this](const Setting &s){return values.contains(s.key);});
+    const QList<QString> descriptions{dpi, "Configure buttons", lighting?"Wheel and thumb grid lighting":"Sensor and power settings", polling};
     const QList<QString> titles{"DPI", "Button Binding", "Advanced", "Polling Rate"};
     const QList<Glyph> glyphs{Crosshair, Mouse, Sliders, Wave};
     const QList<int> pages{Dpi, Buttons, Advanced, Polling};
     for (int i = 0; i < titles.size(); ++i) {
+        if(pages[i]==Buttons && adapter.buttons().isEmpty()) continue;
+        if(pages[i]==Advanced && !hasAdvanced) continue;
+        if(pages[i]==Dpi && !values.isEmpty() && x.isEmpty()) continue;
+        if(pages[i]==Polling && !values.isEmpty() && !values.contains("polling")) continue;
         auto *tile = new NavCard(titles[i], descriptions[i], glyphs[i], foreground);
         tile->setEnabled(!values.isEmpty());
         connect(tile, &QPushButton::clicked, this, [this, p=pages[i]] { navigate(p); });
@@ -832,7 +864,10 @@ void Window::addApply(QVBoxLayout *layout, const std::function<QVariantMap()> &c
 
 QWidget *Window::dpiPage() {
     QVBoxLayout *layout;
-    auto *widget = page("DPI", "Adjust sensitivity for each DPI stage.", &layout);
+    const bool live=devices[selected].backend=="logitech" && !onboardStages;
+    auto *widget = page("DPI", onboardStages ? "Select a DPI stage stored in the active onboard profile."
+        : readOnlyDpi ? "The Superstrike reports live DPI but requires onboard settings to change it."
+        : live ? "Adjust the current sensitivity in host mode." : "Adjust sensitivity for each DPI stage.", &layout);
     const auto x = values.value("dpiX").toList(), y = values.value("dpiY").toList();
     if (x.isEmpty() || x.size() != y.size()) {
         layout->addWidget(label("DPI configuration is unavailable on this device.", "muted"));
@@ -842,22 +877,37 @@ QWidget *Window::dpiPage() {
     layout->addWidget(card(&form));
     form->setSpacing(3);
     const auto caps = backendFor(devices[selected]).dpiCapabilities();
-    auto *count=spin(1,caps.stages,x.size());
+    if(onboardStages) {
+        auto *stage=new QComboBox;
+        for(int i=0;i<x.size();++i) stage->addItem(QString("Stage %1 · %2 DPI").arg(i+1).arg(x[i].toInt()));
+        stage->setCurrentIndex(values.value("dpiIndex").toInt());
+        row(form,"Active stage",stage);
+        addApply(layout,[stage,x,y]{
+            return QVariantMap{{"dpiX",x},{"dpiY",y},{"dpiIndex",stage->currentIndex()}};
+        });
+        return widget;
+    }
+    if(readOnlyDpi) {
+        form->addWidget(label(QString("%1 DPI").arg(x.first().toInt()),"cardTitle"));
+        layout->addStretch();
+        return widget;
+    }
+    auto *count=spin(1,live?1:caps.stages,x.size());
     count->setObjectName("dpiInput");
-    row(form,"Number of stages",count);
+    if(!live) row(form,"Number of stages",count); else { count->setParent(widget); count->hide(); }
     auto *active=new QComboBox;
     active->setObjectName("dpiInput");
-    row(form,"Active stage",active);
+    if(!live) row(form,"Active stage",active); else { active->setParent(widget); active->hide(); }
     QList<QSpinBox *> inputs;
     QList<QWidget *> lines;
-    for(int i=0;i<caps.stages;++i) {
+    for(int i=0;i<count->maximum();++i) {
         auto *stage=new QWidget;
         auto *stageLayout=new QVBoxLayout(stage);
         stageLayout->setContentsMargins(0,0,0,0);
         stageLayout->setSpacing(2);
         auto *value=spin(caps.minimum,caps.maximum,i<x.size()?x[i].toInt():qBound(caps.minimum,800,caps.maximum)," DPI",caps.step);
         value->setObjectName("dpiInput");
-        row(stageLayout,QString("Stage %1").arg(i+1),value);
+        row(stageLayout,live?"Sensitivity":QString("Stage %1").arg(i+1),value);
         auto *slider=new QSlider(Qt::Horizontal);
         slider->setFixedHeight(25);
         slider->setRange(caps.minimum/caps.step,caps.maximum/caps.step);
@@ -882,10 +932,13 @@ QWidget *Window::dpiPage() {
     changeCount(count->value());
     active->setCurrentIndex(values.value("dpiIndex").toInt());
     connect(count,qOverload<int>(&QSpinBox::valueChanged),active,changeCount);
-    addApply(layout,[count,active,inputs,caps]{
+    const bool segmented=devices[selected].backend=="atk";
+    addApply(layout,[count,active,inputs,caps,segmented]{
         QVariantList xList,yList;
         for(int i=0;i<count->value();++i){
-            const int dpi=qBound(caps.minimum,((inputs[i]->value()+caps.step/2)/caps.step)*caps.step,caps.maximum);
+            const int v=inputs[i]->value();
+            const int step=segmented && v>10000?(v>30000?100:50):caps.step;
+            const int dpi=qBound(caps.minimum,((v+step/2)/step)*step,caps.maximum);
             xList.append(dpi);
             yList.append(dpi);
         }
@@ -962,7 +1015,8 @@ QWidget *Window::buttonsPage() {
 
 QWidget *Window::advancedPage() {
     QVBoxLayout *layout;
-    auto *widget=page("Advanced", "Tune sensor behavior, responsiveness and power management.",&layout);
+    auto *widget=page("Advanced", devices[selected].backend=="razer"?
+        "Adjust the brightness of each lighting zone.":"Tune sensor behavior, responsiveness and power management.",&layout);
     QVBoxLayout *form;
     layout->addWidget(card(&form));
     form->setSpacing(5);
@@ -994,6 +1048,7 @@ QWidget *Window::advancedPage() {
     }
     if(controls.isEmpty()) form->addWidget(label("No advanced settings were returned by the firmware.","muted"));
     auto *reset=button("Reset to defaults","quiet");
+    reset->setVisible(!backend.advancedDefaults().isEmpty());
     reset->setEnabled(!controls.isEmpty() && !backend.advancedDefaults().isEmpty());
     reset->setToolTip("Restore TuxClicker's advanced defaults; apply to save");
     connect(reset,&QPushButton::clicked,this,[this,setters,defaults=backend.advancedDefaults()]{
@@ -1023,8 +1078,20 @@ QWidget *Window::pollingPage() {
     QVBoxLayout *form;
     layout->addWidget(card(&form));
     const auto *backend=&backendFor(devices[selected]);
-    auto *rate=combo(backend->pollingRates(),values.value("polling"));
+    if(onboardStages) {
+        form->addWidget(label(QString("%1 Hz").arg(values.value("polling").toInt()),"cardTitle"));
+        form->addWidget(label("The onboard profile controls the report rate. This value is read-only.","muted"));
+        layout->addStretch();
+        return widget;
+    }
+    auto rates=backend->pollingRates();
+    if(!supportedRates.isEmpty()) rates.removeIf([this](const Choice &c){return !supportedRates.contains(c.value.toInt());});
+    auto *rate=combo(rates,values.value("polling"));
     row(form,"Report rate",rate,"Higher rates can reduce report latency and increase power and host CPU usage. Available rates depend on the receiver and firmware.");
+    if(!values.contains("performance")) {
+        addApply(layout,[rate]{return QVariantMap{{"polling",rate->currentData()}};},values.contains("polling"));
+        return widget;
+    }
     const QVariant originalMode=values.value("performance");
     auto *mode=combo(backend->performanceModes(rate->currentData().toInt()),originalMode);
     mode->setEnabled(originalMode.isValid());
@@ -1211,6 +1278,12 @@ void Window::saveProfile() {
     QString key=profileGroup(devices[selected])+"/"+name;
     if(settings.contains(key) && QMessageBox::question(this,"Replace profile","Replace “"+name+"”?")!=QMessageBox::Yes) return;
     auto profile=values;
+    if(onboardStages) profile.remove("polling");
+    if(readOnlyDpi) {
+        profile.remove("dpiX");
+        profile.remove("dpiY");
+        profile.remove("dpiIndex");
+    }
     const auto &backend = backendFor(devices[selected]);
     const auto actions=backend.actions();
     for(const auto &binding : backend.buttons()) {
@@ -1479,6 +1552,7 @@ QWidget *Window::devicesPage() {
 }
 
 QString Window::bundledImage(const Device &device) const {
+    if(device.backend!="rapoo") return usbMouseImage(device);
     if(device.name.contains("VT7 MAX",Qt::CaseInsensitive)) return ":/vt7-max.png";
     if(device.name.contains("VT3",Qt::CaseInsensitive)) return ":/vt3.png";
     return {};
@@ -1493,7 +1567,7 @@ QString Window::deviceImage(const Device &device) const {
 
 bool Window::deviceImageIsComposite(const Device &device) const {
     const QString path=deviceImage(device);
-    return path.startsWith(":/") || settings.value("imageLayouts/"+device.profileKey(),false).toBool();
+    return path.startsWith(":/") ? device.backend=="rapoo" : settings.value("imageLayouts/"+device.profileKey(),false).toBool();
 }
 
 void Window::fetchImage() {
@@ -1543,6 +1617,7 @@ void Window::fetchImage() {
     QString model=device.name;
     if(model.startsWith("Rapoo ")) model.remove(0,6);
     QString defaultUrl;
+    if(device.backend=="razer" && device.product==0x96) defaultUrl="https://dl.razerzone.com/src/3993-1-EN-V2.png";
     if(model=="VT7 MAX" || model=="VT3" || model=="VT3 MAX")
         defaultUrl="https://hwsoft.rapoo.com/webdriver/AHUB_WEB/dist/manifests/"+QString::fromLatin1(QUrl::toPercentEncoding(model))+"/func_Black.png";
     bool ok=false;
