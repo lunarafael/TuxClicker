@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TuxClicker
+Comment=Configure your mouse hardware
+Exec=tuxclicker
+Icon=tuxclicker
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupNotify=true

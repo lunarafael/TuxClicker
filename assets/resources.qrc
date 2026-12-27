@@ -1,0 +1,13 @@
+<RCC>
+  <qresource prefix="/">
+    <file>vt7-max.png</file>
+    <file>vt3.png</file>
+    <file>tuxclicker-tray.png</file>
+    <file>tuxgoodbat.png</file>
+    <file>tuxmediumbat.png</file>
+    <file>tuxlowbat.png</file>
+    <file>check.png</file>
+    <file>down.png</file>
+    <file>up.png</file>
+  </qresource>
+</RCC>
