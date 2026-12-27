@@ -73,9 +73,11 @@ int main(int argc, char **argv) {
             hid_exit();
             return 1;
         }
-        QLocalSocket socket;
-        socket.connectToServer(socketName);
-        if(socket.waitForConnected(1000)){socket.write("open");socket.waitForBytesWritten(1000);}
+        if (!parser.isSet("minimized")) {
+            QLocalSocket socket;
+            socket.connectToServer(socketName);
+            if(socket.waitForConnected(1000)){socket.write("open");socket.waitForBytesWritten(1000);}
+        }
         hid_exit();
         return 0;
     }

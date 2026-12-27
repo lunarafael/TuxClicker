@@ -59,6 +59,44 @@ namespace {
 enum Page { Overview, Dpi, Buttons, Advanced, Polling, Profiles, Settings, DevicePicker };
 enum Glyph { Mouse, Crosshair, Sliders, Wave, Gear, Layers, Refresh, BackIcon };
 
+#ifdef Q_OS_LINUX
+QString autostartPath() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + "/autostart/tuxclicker.desktop";
+}
+
+bool autostartEnabled() {
+    const auto path = autostartPath();
+    if (!QFileInfo::exists(path)) return false;
+    QSettings entry(path, QSettings::IniFormat);
+    return !entry.value("Desktop Entry/Hidden", false).toBool()
+        && entry.value("Desktop Entry/X-GNOME-Autostart-enabled", true).toBool();
+}
+
+bool setAutostartEnabled(bool enabled) {
+    const auto path = autostartPath();
+    if (!enabled) return !QFileInfo::exists(path) || QFile::remove(path);
+
+    if (!QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+    const QString executable = QCoreApplication::applicationFilePath();
+    // Desktop entry strings and quoted Exec arguments have separate escaping rules.
+    auto escapeValue = [](QString value) {
+        return value.replace("\\", "\\\\").replace("\n", "\\n")
+            .replace("\r", "\\r").replace("\t", "\\t");
+    };
+    QString argument = executable;
+    argument.replace("\\", "\\\\").replace("\"", "\\\"")
+        .replace("$", "\\$").replace("`", "\\`").replace("%", "%%");
+    const QString entry = "[Desktop Entry]\nType=Application\nName=TuxClicker\n"
+        "Icon=tuxclicker\nTerminal=false\nStartupNotify=false\n"
+        "TryExec=" + escapeValue(executable) + "\nExec="
+        + escapeValue("\"" + argument + "\" --minimized") + "\n";
+    QSaveFile file(path);
+    const auto data = entry.toUtf8();
+    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
+}
+#endif
+
 QIcon icon(Glyph glyph, QColor color) {
     QPixmap pixmap(64, 64);
     pixmap.fill(Qt::transparent);
@@ -1417,6 +1455,24 @@ QWidget *Window::settingsPage() {
     close->setEnabled(tray->isVisible() || demoMode);
     connect(close,&QCheckBox::toggled,this,[this](bool checked){settings.setValue("closeToTray",checked);});
     behavior->addWidget(close);
+#ifdef Q_OS_LINUX
+    auto *autostart = new QCheckBox("Start automatically at login");
+    autostart->setToolTip("Launch TuxClicker in the system tray when you sign in.");
+    autostart->setChecked(demoMode ? settings.value("autostart", false).toBool() : autostartEnabled());
+    connect(autostart, &QCheckBox::toggled, this, [this, autostart](bool enabled) {
+        if (demoMode) {
+            settings.setValue("autostart", enabled);
+            return;
+        }
+        if (!setAutostartEnabled(enabled)) {
+            QSignalBlocker blocker(autostart);
+            autostart->setChecked(autostartEnabled());
+            QMessageBox::warning(this, "Autostart", "Could not update the login startup entry.");
+        }
+    });
+    behavior->addWidget(autostart);
+#endif
+
     auto *animations=new QCheckBox("Enable interface animations");
     animations->setChecked(settings.value("animations",true).toBool());
     connect(animations,&QCheckBox::toggled,this,[this](bool checked){settings.setValue("animations",checked);});

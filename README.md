@@ -20,6 +20,8 @@ and HIDAPI.
 - Single-action hardware button remapping through a categorized picker with foreground key capture, keyboard keys, media actions and device functions. The primary click is protected, and button hover shows its position on the product image.
 - Device-specific onboard profiles, local backups, and profile switching via the tray or a physical mouse button. Optional desktop notifications and battery-colored tray icons.
 - Close to tray, reopen the window or quit from the tray menu.
+- Optional start at login, disabled by default. Enable **Start automatically at login**
+  in **Settings → Background** to launch in the system tray.
 - Per-device custom names and image sources from the repository, the web, or local files, with an option to hide the image.
 - A standalone demo that never opens or configures a real mouse.
 
